@@ -1,4 +1,5 @@
 import streamlit as st,pandas as pd,numpy as np,matplotlib.pyplot as plt
+import altair as alt
 from model import FEATURES,LABELS,train,generate
 st.set_page_config(page_title='Solar Panel Fault Analysis Using Machine Learning',layout='wide')
 st.markdown("""<style>
@@ -13,7 +14,7 @@ st.markdown("""<style>
 .solarhero {background:linear-gradient(115deg,#123b67,#0e7490);border:1px solid #38bdf8;border-radius:20px;padding:26px;margin-bottom:20px;color:white}
 .solarhero h1 {color:white;font-size:2rem;margin:8px 0}
 .solarhero p {color:#dbeafe;margin:0}
-[data-testid="stSidebar"] {min-width:min(365px,85vw)}
+[data-testid="stSidebar"] {min-width:0}
 [data-testid="stSidebar"] [data-testid="stButton"] button {min-height:66px;width:100%;text-align:left;justify-content:flex-start;padding:12px 16px;background:#203955;border:1px solid #426381;border-radius:12px}
 [data-testid="stSidebar"] [data-testid="stButton"] button p {font-size:18px;font-weight:650}
 [data-testid="stSidebar"] [data-testid="stButton"] button[kind="primary"] {background:linear-gradient(110deg,#0369a1,#0e7490);border:2px solid #67e8f9}
@@ -58,18 +59,42 @@ def predict(x):
 st.subheader(page)
 if page=='Dashboard':
  a,b,c=st.columns(3); a.metric('Simulated readings',len(d)); b.metric('Simulated sites',d.site.nunique()); c.metric('Held-out accuracy',f'{r[name]["accuracy"]:.1%}'); colorful_counts(d.condition.value_counts()); st.caption('Dataset distribution, not live plant status.')
+ st.markdown('### Electrical performance overview')
+ st.altair_chart(alt.Chart(d.sample(1500,random_state=42)).mark_circle(size=35,opacity=.55).encode(x='irradiance:Q',y='power:Q',color='condition:N',tooltip=['condition','irradiance','power']).properties(height=320),use_container_width=True)
+ st.markdown('### Classifier comparison')
+ st.bar_chart(pd.DataFrame({'Accuracy':{k:v['accuracy']*100 for k,v in r.items()},'Macro F1':{k:v['f1']*100 for k,v in r.items()}}),color=['#38bdf8','#2dd4bf'])
 elif page=='Diagnosis':
  with st.form('input'):
   vals=[st.number_input(f,min_value=0.,value=float(v)) for f,v in zip(FEATURES,[800,45,340,6,2040,8,10,8,5,5])]; go=st.form_submit_button('Diagnose')
  if go:
   x=pd.DataFrame([vals],columns=FEATURES); out=predict(x); label=out.prediction.iloc[0]; st.metric('Predicted condition',label); st.metric('Model probability',f'{out.model_probability.iloc[0]:.1%}'); st.dataframe(out); st.session_state.history.extend(out.to_dict('records')); st.info('Routine monitoring' if label=='Normal' else 'Arrange qualified technician inspection; follow site safety procedures.'); st.caption('Probability is not calibrated; review unfamiliar operating conditions.')
 elif page=='Batch monitoring':
- st.download_button('CSV template',d[FEATURES].head(10).to_csv(index=False),'template.csv'); f=st.file_uploader('Upload measurements',type='csv')
- if f:
+ st.markdown('Upload your own CSV or explore a simulated demonstration without uploading anything.')
+ st.download_button('CSV template',d[FEATURES].head(10).to_csv(index=False),'template.csv')
+ demo=st.checkbox('Use simulated demo data',value=True)
+ f=st.file_uploader('Upload measurements (overrides demo)',type='csv')
+ if f or demo:
   try:
-   x=pd.read_csv(f)[FEATURES].apply(pd.to_numeric,errors='raise')
+   x=(pd.read_csv(f)[FEATURES] if f else d.groupby('condition',group_keys=False).sample(n=30,random_state=42)[FEATURES]).apply(pd.to_numeric,errors='raise')
+   st.caption('Uploaded measurements' if f else 'Demo: 300 simulated readings across ten known conditions.')
    if not len(x) or np.isinf(x.to_numpy()).any() or (x<0).any().any(): raise ValueError('Invalid measurements')
-   out=predict(x); st.dataframe(out); colorful_counts(out.prediction.value_counts()); st.download_button('Export predictions',out.to_csv(index=False),'predictions.csv')
+   out=predict(x)
+   a,b,c,e=st.columns(4)
+   a.metric('Readings',len(out)); b.metric('Predicted normal',int((out.prediction=='Normal').sum())); c.metric('Predicted faults',int((out.prediction!='Normal').sum())); e.metric('Review required',int(out.review_required.sum()))
+   st.markdown('### Predicted fault distribution')
+   left,right=st.columns(2)
+   with left:
+    colorful_counts(out.prediction.value_counts())
+   with right:
+    counts=out.prediction.value_counts().rename_axis('Condition').reset_index(name='Readings')
+    st.altair_chart(alt.Chart(counts).mark_arc(innerRadius=65).encode(theta='Readings:Q',color='Condition:N',tooltip=['Condition','Readings']).properties(height=340),use_container_width=True)
+   st.markdown('### Power versus irradiance')
+   st.altair_chart(alt.Chart(out.head(5000)).mark_circle(size=50,opacity=.65).encode(x='irradiance:Q',y='power:Q',color='prediction:N',tooltip=['prediction','power','irradiance','model_probability']).properties(height=320),use_container_width=True)
+   st.markdown('### Prediction probability distribution')
+   st.altair_chart(alt.Chart(out).mark_bar(color='#2dd4bf').encode(x=alt.X('model_probability:Q',bin=alt.Bin(maxbins=15)),y='count()').properties(height=220),use_container_width=True)
+   st.caption('Model probabilities are not calibrated. Predictions are not confirmed physical faults.')
+   st.markdown('### Detailed prediction report')
+   st.dataframe(out); st.download_button('Export predictions',out.to_csv(index=False),'predictions.csv')
   except Exception as e: st.error(f'Invalid CSV: {e}')
 elif page=='Evaluation':
  st.dataframe(pd.DataFrame([{'model':k,'accuracy':v['accuracy'],'macro F1':v['f1']} for k,v in r.items()])); fig,ax=plt.subplots(figsize=(11,8)); mat=np.array(r[name]['matrix']); ax.imshow(mat,cmap='viridis'); ax.set_xticks(range(len(LABELS)),LABELS,rotation=45,ha='right'); ax.set_yticks(range(len(LABELS)),LABELS); ax.set_xlabel('Predicted'); ax.set_ylabel('Actual')
