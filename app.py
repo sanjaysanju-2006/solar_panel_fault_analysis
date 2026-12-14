@@ -40,6 +40,10 @@ st.session_state.setdefault('history',[])
 def navigate(p):
  st.session_state.page=p
 with st.sidebar:
+ st.markdown('### System overview')
+ st.markdown('**● Simulation workspace**')
+ st.progress(float(max(v['accuracy'] for v in r.values())),text='Best held-out accuracy')
+ st.caption('18,000 readings • 40 simulated sites')
  st.markdown('### Navigation')
  for p,(ico,desc) in pages.items():
   st.button(f'{ico}  {p}',key='nav_'+p,type='primary' if st.session_state.page==p else 'secondary',use_container_width=True,on_click=navigate,args=(p,))
@@ -53,6 +57,16 @@ with st.sidebar:
  st.markdown('### Project overview')
  st.markdown(f'**{len(d):,}** simulated readings  ·  **{d.site.nunique()}** sites')
  st.caption('10 conditions • 5 classifiers • Academic prototype')
+ st.markdown('### Model performance')
+ perf=pd.DataFrame({'Accuracy (%)':{k:round(v['accuracy']*100,2) for k,v in r.items()}}).reset_index(names='Model')
+ st.altair_chart(alt.Chart(perf).mark_bar(cornerRadiusEnd=4,color='#2dd4bf').encode(x=alt.X('Accuracy (%):Q',scale=alt.Scale(domain=[0,100])),y=alt.Y('Model:N',sort='-x',title=None),tooltip=['Model','Accuracy (%)']).properties(height=160),use_container_width=True)
+ st.markdown('### Dataset composition')
+ counts=d.condition.value_counts().rename_axis('Condition').reset_index(name='Readings')
+ st.altair_chart(alt.Chart(counts).mark_arc(innerRadius=40).encode(theta='Readings:Q',color=alt.Color('Condition:N',legend=None),tooltip=['Condition','Readings']).properties(height=150),use_container_width=True)
+ st.caption('Simulated dataset distribution')
+ st.markdown('### Session activity')
+ st.metric('Individual diagnoses',len(st.session_state.history))
+ st.caption('Session history resets when the session ends.')
 page=st.session_state.page
 def predict(x):
  p=m[name].predict_proba(x); out=x.copy(); out['prediction']=[LABELS[i] for i in m[name].predict(x)]; out['model_probability']=p.max(axis=1); out['review_required']=(p.max(axis=1)<.75)|x.isna().any(axis=1); return out
