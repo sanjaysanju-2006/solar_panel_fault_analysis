@@ -13,6 +13,11 @@ st.markdown("""<style>
 .solarhero {background:linear-gradient(115deg,#123b67,#0e7490);border:1px solid #38bdf8;border-radius:20px;padding:26px;margin-bottom:20px;color:white}
 .solarhero h1 {color:white;font-size:2rem;margin:8px 0}
 .solarhero p {color:#dbeafe;margin:0}
+[data-testid="stSidebar"] {min-width:min(365px,85vw)}
+[data-testid="stSidebar"] [data-testid="stButton"] button {min-height:66px;width:100%;text-align:left;justify-content:flex-start;padding:12px 16px;background:#203955;border:1px solid #426381;border-radius:12px}
+[data-testid="stSidebar"] [data-testid="stButton"] button p {font-size:18px;font-weight:650}
+[data-testid="stSidebar"] [data-testid="stButton"] button[kind="primary"] {background:linear-gradient(110deg,#0369a1,#0e7490);border:2px solid #67e8f9}
+[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {font-size:16px;font-weight:700}
 </style><div class="solarhero"><p>☀ SOLAR INTELLIGENCE / MACHINE LEARNING</p><h1>Solar Panel Fault Analysis Using Machine Learning</h1><p>PV diagnostics • 10 operating conditions • 5 classifiers</p></div>""",unsafe_allow_html=True)
 st.sidebar.markdown("## ☀ Solar Intelligence")
 st.sidebar.caption("PV analytics workspace")
@@ -28,7 +33,26 @@ def load():
  d=generate(); m,r,_,_=train(d); return d,m,r
 with st.spinner('Preparing dataset and training five models (first startup may take several minutes)...'):
  d,m,r=load()
-name=st.sidebar.selectbox('Model',list(m)); page=st.sidebar.radio('Navigation',['Dashboard','Diagnosis','Batch monitoring','Evaluation','Dataset','History']); st.session_state.setdefault('history',[])
+pages={'Dashboard':('📊','Overview & performance'),'Diagnosis':('🔍','Single panel fault analysis'),'Batch monitoring':('📂','CSV upload & bulk prediction'),'Evaluation':('📈','Compare five ML algorithms'),'Dataset':('🗃️','Explore simulated measurements'),'History':('🕒','Review session predictions')}
+st.session_state.setdefault('page','Dashboard')
+st.session_state.setdefault('history',[])
+def navigate(p):
+ st.session_state.page=p
+with st.sidebar:
+ st.markdown('### Navigation')
+ for p,(ico,desc) in pages.items():
+  st.button(f'{ico}  {p}',key='nav_'+p,type='primary' if st.session_state.page==p else 'secondary',use_container_width=True,on_click=navigate,args=(p,))
+  st.caption(desc)
+ st.divider()
+ st.markdown('### Model configuration')
+ name=st.selectbox('Classification algorithm',list(m))
+ st.metric('Held-out accuracy',f'{r[name]["accuracy"]:.1%}')
+ st.caption({'Random Forest':'Ensemble of decision trees','Decision Tree':'Rule-based classification tree','SVM':'Nonlinear support vector classifier','Naive Bayes':'Gaussian probabilistic classifier','XGBoost':'Gradient-boosted decision trees'}[name])
+ st.divider()
+ st.markdown('### Project overview')
+ st.markdown(f'**{len(d):,}** simulated readings  ·  **{d.site.nunique()}** sites')
+ st.caption('10 conditions • 5 classifiers • Academic prototype')
+page=st.session_state.page
 def predict(x):
  p=m[name].predict_proba(x); out=x.copy(); out['prediction']=[LABELS[i] for i in m[name].predict(x)]; out['model_probability']=p.max(axis=1); out['review_required']=(p.max(axis=1)<.75)|x.isna().any(axis=1); return out
 st.subheader(page)
