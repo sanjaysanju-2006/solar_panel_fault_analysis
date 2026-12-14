@@ -78,10 +78,34 @@ if page=='Dashboard':
  st.markdown('### Classifier comparison')
  st.bar_chart(pd.DataFrame({'Accuracy':{k:v['accuracy']*100 for k,v in r.items()},'Macro F1':{k:v['f1']*100 for k,v in r.items()}}),color=['#38bdf8','#2dd4bf'])
 elif page=='Diagnosis':
+ st.caption('Enter electrical measurements and inspection scores, then compare the predicted condition with all ten model probabilities.')
  with st.form('input'):
-  vals=[st.number_input(f,min_value=0.,value=float(v)) for f,v in zip(FEATURES,[800,45,340,6,2040,8,10,8,5,5])]; go=st.form_submit_button('Diagnose')
+  cols=st.columns(2)
+  vals=[]
+  for j,(field,v) in enumerate(zip(FEATURES,[800,45,340,6,2040,8,10,8,5,5])):
+   vals.append(cols[j%2].number_input(field.replace('_',' ').title(),min_value=0.,value=float(v),key='diag_'+field))
+  go=st.form_submit_button('Diagnose',type='primary')
  if go:
-  x=pd.DataFrame([vals],columns=FEATURES); out=predict(x); label=out.prediction.iloc[0]; st.metric('Predicted condition',label); st.metric('Model probability',f'{out.model_probability.iloc[0]:.1%}'); st.dataframe(out); st.session_state.history.extend(out.to_dict('records')); st.info('Routine monitoring' if label=='Normal' else 'Arrange qualified technician inspection; follow site safety procedures.'); st.caption('Probability is not calibrated; review unfamiliar operating conditions.')
+  x=pd.DataFrame([vals],columns=FEATURES); out=predict(x); label=out.prediction.iloc[0]
+  record=out.to_dict('records')[0]; record['model']=name; record['timestamp']=pd.Timestamp.now(tz='UTC').isoformat(); st.session_state.history.append(record)
+  st.session_state['last_diagnosis']=(x,out,name)
+ if 'last_diagnosis' in st.session_state:
+  x,out,used=st.session_state['last_diagnosis']; label=out.prediction.iloc[0]; prob=float(out.model_probability.iloc[0])
+  st.caption('Result generated using '+used)
+  a,b,c=st.columns(3); a.metric('Predicted condition',label); b.metric('Model probability',f'{prob:.1%}'); c.metric('Review status','Required' if out.review_required.iloc[0] else 'Routine')
+  if label=='Normal': st.success('Predicted normal condition. Continue routine monitoring.')
+  else: st.error('Predicted fault: '+label+'. Arrange qualified technician inspection.')
+  if out.review_required.iloc[0]: st.warning('Review required: low model probability or incomplete readings.')
+  st.markdown('### Model probability by condition')
+  estimator=m[used]; probs=estimator.predict_proba(x)[0]
+  pf=pd.DataFrame({'Condition':[LABELS[int(i)] for i in estimator.classes_],'Probability':probs,'Selected':[LABELS[int(i)]==label for i in estimator.classes_]})
+  st.altair_chart(alt.Chart(pf).mark_bar(cornerRadiusEnd=5).encode(y=alt.Y('Condition:N',sort='-x',title=None),x=alt.X('Probability:Q',scale=alt.Scale(domain=[0,1]),axis=alt.Axis(format='%')),color=alt.Color('Selected:N',scale=alt.Scale(domain=[True,False],range=['#34d399' if label=='Normal' else '#fb7185','#a78bfa']),legend=None),tooltip=['Condition',alt.Tooltip('Probability:Q',format='.1%')]).properties(height=320),use_container_width=True)
+  st.markdown('### Inspection indicators')
+  fields=['dust_pct','shading_pct','crack_score','damage_score']
+  scores=pd.DataFrame({'Indicator':['Dust','Shading','Crack score','Damage score'],'Score':[float(x[k].iloc[0]) for k in fields]})
+  st.altair_chart(alt.Chart(scores).mark_bar(cornerRadiusEnd=4).encode(x=alt.X('Indicator:N',title=None),y='Score:Q',color=alt.Color('Indicator:N',scale=alt.Scale(range=['#fbbf24','#38bdf8','#a78bfa','#fb7185']),legend=None),tooltip=['Indicator','Score']).properties(height=230),use_container_width=True)
+  st.caption('Inspection indicators are user-supplied, not measured by this application. Model probabilities are not calibrated.')
+  st.dataframe(out)
 elif page=='Batch monitoring':
  st.markdown('Upload your own CSV or explore a simulated demonstration without uploading anything.')
  st.download_button('CSV template',d[FEATURES].head(10).to_csv(index=False),'template.csv')
@@ -118,4 +142,22 @@ elif page=='Evaluation':
 elif page=='Dataset':
  st.dataframe(d); st.download_button('Download simulation dataset',d.to_csv(index=False),'dataset.csv'); st.write('Units: W/m², °C, V, A, W, mA respectively. Site and event IDs are excluded from predictors.')
 else:
- h=pd.DataFrame(st.session_state.history); st.dataframe(h); st.download_button('Export session history',h.to_csv(index=False),'history.csv')
+ h=pd.DataFrame(st.session_state.history)
+ st.caption('Review individual diagnoses recorded during this browser session. No permanent storage is configured.')
+ if h.empty:
+  st.info('No diagnoses yet. Open Diagnosis and submit measurements to populate these charts.')
+ else:
+  h['Sequence']=range(1,len(h)+1)
+  a,b,c,e=st.columns(4); a.metric('Total diagnoses',len(h)); b.metric('Normal',int((h.prediction=='Normal').sum())); c.metric('Faults',int((h.prediction!='Normal').sum())); e.metric('Review required',int(h.review_required.sum()))
+  st.markdown('### Diagnosis distribution')
+  left,right=st.columns(2)
+  with left:
+   colorful_counts(h.prediction.value_counts())
+  with right:
+   summary=pd.DataFrame({'Status':['Normal','Fault'],'Count':[int((h.prediction=='Normal').sum()),int((h.prediction!='Normal').sum())]})
+   st.altair_chart(alt.Chart(summary).mark_arc(innerRadius=55).encode(theta='Count:Q',color=alt.Color('Status:N',scale=alt.Scale(domain=['Normal','Fault'],range=['#34d399','#fb7185'])),tooltip=['Status','Count']).properties(height=250),use_container_width=True)
+  st.markdown('### Prediction probability across diagnoses')
+  st.altair_chart(alt.Chart(h).mark_line(point=True,color='#a78bfa').encode(x=alt.X('Sequence:Q',axis=alt.Axis(tickMinStep=1)),y=alt.Y('model_probability:Q',scale=alt.Scale(domain=[0,1]),axis=alt.Axis(format='%')),tooltip=['Sequence','prediction',alt.Tooltip('model_probability:Q',format='.1%')]).properties(height=260),use_container_width=True)
+  st.caption('Sequence represents submission order, not a continuous sensor time series.')
+  st.markdown('### Diagnosis records')
+  st.dataframe(h); st.download_button('Export session history',h.to_csv(index=False),'history.csv')
