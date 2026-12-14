@@ -140,7 +140,37 @@ elif page=='Evaluation':
   for j in range(len(LABELS)): ax.text(j,i,str(mat[i,j]),ha='center',va='center',color='black' if mat[i,j]>mat.max()/2 else 'white')
  fig.tight_layout(); st.pyplot(fig); st.code(r[name]['report']); plt.close(fig)
 elif page=='Dataset':
- st.dataframe(d); st.download_button('Download simulation dataset',d.to_csv(index=False),'dataset.csv'); st.write('Units: W/m², °C, V, A, W, mA respectively. Site and event IDs are excluded from predictors.')
+ st.caption('Explore the industry-inspired simulated dataset, its quality and electrical characteristics. These are not actual industrial measurements.')
+ a,b,c,e=st.columns(4)
+ a.metric('Records',f'{len(d):,}'); b.metric('Sites',d.site.nunique()); c.metric('Conditions',d.condition.nunique()); e.metric('Missing feature values',f'{d[FEATURES].isna().mean().mean():.2%}')
+ st.markdown('### Dataset explorer')
+ a,b=st.columns(2)
+ conditions=a.multiselect('Operating conditions',sorted(d.condition.unique()),default=[])
+ sites=b.multiselect('Simulated sites',sorted(d.site.unique()),default=[])
+ view=d.copy()
+ if conditions: view=view[view.condition.isin(conditions)]
+ if sites: view=view[view.site.isin(sites)]
+ st.caption(f'{len(view):,} matching readings')
+ if not view.empty:
+  st.markdown('### Condition distribution')
+  colorful_counts(view.condition.value_counts())
+  st.markdown('### Measurement distribution')
+  feature=st.selectbox('Measurement',FEATURES)
+  st.altair_chart(alt.Chart(view).mark_bar(color='#38bdf8').encode(x=alt.X(feature+':Q',bin=alt.Bin(maxbins=35)),y='count()').properties(height=250),use_container_width=True)
+  st.markdown('### Data quality — missing values')
+  quality=view[FEATURES].isna().mean().mul(100).rename_axis('Feature').reset_index(name='Missing (%)')
+  st.altair_chart(alt.Chart(quality).mark_bar(color='#fbbf24').encode(y=alt.Y('Feature:N',sort='-x'),x='Missing (%):Q',tooltip=['Feature','Missing (%)']).properties(height=260),use_container_width=True)
+  st.markdown('### Feature correlation')
+  corr=view[FEATURES].corr().rename_axis('Feature').reset_index().melt(id_vars='Feature',var_name='Compared feature',value_name='Correlation')
+  st.altair_chart(alt.Chart(corr).mark_rect().encode(x=alt.X('Compared feature:N',axis=alt.Axis(labelAngle=-45)),y='Feature:N',color=alt.Color('Correlation:Q',scale=alt.Scale(domain=[-1,0,1],range=['#fb7185','#17263b','#2dd4bf'])),tooltip=['Feature','Compared feature',alt.Tooltip('Correlation:Q',format='.2f')]).properties(height=330),use_container_width=True)
+  st.markdown('### Descriptive statistics')
+  st.dataframe(view[FEATURES].describe().T)
+ st.markdown('### Raw measurements')
+ st.dataframe(view)
+ st.download_button('Download filtered dataset',view.to_csv(index=False),'filtered_dataset.csv')
+ st.download_button('Download complete simulation dataset',d.to_csv(index=False),'dataset.csv')
+ st.caption('Units: irradiance W/m², temperature °C, voltage V, current A, power W, leakage mA; dust and shading percentages; crack and damage inspection scores. Site and event identifiers are excluded from model predictors.')
+
 else:
  h=pd.DataFrame(st.session_state.history)
  st.caption('Review individual diagnoses recorded during this browser session. No permanent storage is configured.')
